@@ -1,0 +1,298 @@
+@startuml
+
+skinparam classAttributeIconSize 0
+
+' --- INTERFACES DE BASE ---
+interface IDamageable {
+    + takeDamage(amount : float) : void
+}
+
+interface IGameContext {
+    + getPlayer() : Player
+    + getWaveManager() : WaveManager
+    + setExpMultiplier(multiplier : float) : void
+}
+
+interface ISaveManager {
+    + saveProgress(gold : int, entry : ScoreEntry) : void
+    + loadProgress() : void
+}
+
+interface ICollectible {
+    + onPickup(player : Player) : void
+}
+
+interface IMap {
+    + generateChunk(x : int, z : int, seed : int) : void
+    + unloadChunk(x : int, z : int) : void
+}
+
+class Position {
+    - x : float
+    - y : float
+    - z : float
+}
+
+' --- COEUR DU JEU ---
+class Game implements IGameContext {
+    - difficulty : int
+    - elapsedTime : float
+    - killCount : int
+    - bossKilled : int
+    + startGame() : void
+    + pauseGame() : void
+    + endGame(victory : bool) : void
+    + generateMap(seed : int) : void
+    + getPlayer() : Player
+    + getWaveManager() : WaveManager
+    + setExpMultiplier(multiplier : float) : void
+}
+
+class ScoreCalculator {
+    + calculateScore(kills : int, seconds : float, bosses : int, gold : int) : int
+}
+
+' --- PERSISTANCE & META ---
+class JsonSaveManager implements ISaveManager {
+    - filePath : string
+    + saveProgress(gold : int, entry : ScoreEntry) : void
+    + loadProgress() : void
+}
+
+class ScoreEntry {
+    - playerName : string
+    - score : int
+    - characterName : string
+    - duration : float
+    - date : string
+}
+
+' --- ENTITES ---
+abstract class Entity implements IDamageable {
+    # health : float
+    # maxHealth : float
+    # speed : float
+    + takeDamage(amount : float) : void
+    + {abstract} move() : void
+}
+
+abstract class Player extends Entity {
+    # exp : int
+    # level : int
+    # gold : int
+    # energy : float
+    # maxEnergy : float
+    # pickupRadius : float
+    + gainEXP(amount : int) : void
+    + addGold(amount : int) : void
+    + heal(amount : float) : void
+    + dash() : void
+    + onLevelUp() : void 
+    + equipWeapon(w : Weapon) : void
+    + equipPassive(p : PassiveItem) : void
+    + {abstract} applyPassive() : void
+}
+
+class Hunter extends Player {
+    + applyPassive() : void
+}
+
+class Monk extends Player {
+    + applyPassive() : void
+}
+
+class Alchemist extends Player {
+    + applyPassive() : void
+}
+
+' --- ARMES & PASSIFS ---
+abstract class Weapon {
+    # damage : float
+    # nbProjectiles : int
+    # zone : float
+    # cooldown : float
+    # level : int
+    # isEvolved : bool
+    + {abstract} shoot() : void
+    + upgrade() : void
+    + evolve(passive : PassiveItem) : void
+}
+
+class Crossbow extends Weapon {
+    + shoot() : void
+}
+
+class Aura extends Weapon {
+    + shoot() : void
+}
+
+class Flask extends Weapon {
+    + shoot() : void
+}
+
+class OrbitalBat extends Weapon {
+    + shoot() : void
+}
+
+class Whip extends Weapon {
+    + shoot() : void
+}
+
+class PassiveItem {
+    - name : string
+    - level : int
+    - statBonus : float
+    + upgrade() : void
+}
+
+' --- ENNEMIS, VAGUES & POOLING ---
+abstract class Monster extends Entity {
+    # damage : float
+    # dropExp : int
+    + attack(target : IDamageable) : void
+    + {abstract} dropLoot() : ICollectible
+}
+
+class Bat extends Monster {
+    + move() : void
+    + dropLoot() : ICollectible
+}
+
+class Ghoul extends Monster {
+    + move() : void
+    + dropLoot() : ICollectible
+}
+
+class Ghost extends Monster {
+    + move() : void
+    + dropLoot() : ICollectible
+}
+
+class VampireArcher extends Monster {
+    + move() : void
+    + dropLoot() : ICollectible
+}
+
+class VampireLord extends Monster {
+    + move() : void
+    + dropLoot() : ICollectible
+    + summonBats() : void
+}
+
+class WaveManager {
+    - currentWaveIndex : int
+    + spawnWave(elapsedTime : float) : void
+}
+
+class MonsterPool {
+    + getMonster(type : string, difficulty : int) : Monster
+    + releaseMonster(m : Monster) : void
+}
+
+' --- LOOT (O - Open/Closed) ---
+class XpGem implements ICollectible {
+    - xpAmount : int
+    + onPickup(player : Player) : void
+}
+
+class GoldCoin implements ICollectible {
+    - goldAmount : int
+    + onPickup(player : Player) : void
+}
+
+class HealItem implements ICollectible {
+    - healAmount : float
+    + onPickup(player : Player) : void
+}
+
+class Magnet implements ICollectible {
+    + onPickup(player : Player) : void
+}
+
+' --- CARTE ---
+class Graveyard implements IMap {
+    + generateChunk(x : int, z : int, seed : int) : void
+    + unloadChunk(x : int, z : int) : void
+}
+
+class Castle implements IMap {
+    + generateChunk(x : int, z : int, seed : int) : void
+    + unloadChunk(x : int, z : int) : void
+}
+
+' --- EVENEMENTS ---
+enum EventType {
+    CHALLENGE
+    OPPORTUNITY
+    CHALLENGE_AND_OPPORTUNITY
+}
+
+class EventManager {
+    - cooldown : float
+    + triggerRandomEvent(context : IGameContext) : void
+    + updateEvents(deltaTime : float, context : IGameContext) : void
+}
+
+abstract class GameEvent {
+    # name : string
+    # duration : float
+    # isActive : bool
+    + {abstract} start(context : IGameContext) : void
+    + update(deltaTime : float, context : IGameContext) : void
+    + end(context : IGameContext) : void
+}
+
+class SwarmEvent extends GameEvent {
+    - batCount : int
+    + start(context : IGameContext) : void
+}
+
+class BloodMoonEvent extends GameEvent {
+    - speedMultiplier : float
+    - expMultiplier : float
+    + start(context : IGameContext) : void
+}
+
+class CursedChestEvent extends GameEvent {
+    + start(context : IGameContext) : void
+}
+
+class RingOfFireEvent extends GameEvent {
+    - radius : float
+    + start(context : IGameContext) : void
+}
+
+class WanderingMerchantEvent extends GameEvent {
+    + start(context : IGameContext) : void
+    + buyHeal(player : Player) : void
+    + buyUpgrade(player : Player) : void
+}
+
+' --- RELATIONS ---
+Game "1" *-- "1" Player : player >
+Game "1" *-- "1" EventManager : eventManager >
+Game "1" *-- "1" WaveManager : waveManager >
+Game "1" --> "1" IMap : currentMap >
+Game "1" --> "1" ISaveManager : saveManager >
+Game "1" ..> ScoreCalculator : uses >
+Game "1" o-- "*" ICollectible : collectibles >
+
+JsonSaveManager "1" *-- "0..10" ScoreEntry : leaderboard >
+
+Entity "1" *-- "1" Position : position >
+Player "1" o-- "1..6" Weapon : weapons >
+Player "1" o-- "0..6" PassiveItem : passives >
+Weapon ..> PassiveItem : evolves with >
+
+WaveManager "1" --> "1" MonsterPool : pool >
+MonsterPool "1" o-- "*" Monster : pooledMonsters >
+Monster ..> ICollectible : drops >
+
+EventManager "1" o-- "*" GameEvent : activeEvents >
+GameEvent --> EventType : type >
+GameEvent ..> IGameContext : modifies >
+CursedChestEvent "1" --> "1" Position : chestPosition >
+CursedChestEvent "1" --> "1" Monster : eliteGuard >
+WanderingMerchantEvent "1" --> "1" Position : merchantPosition >
+
+@enduml

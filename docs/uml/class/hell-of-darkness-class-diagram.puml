@@ -1,0 +1,564 @@
+@startuml
+scale 1
+skinparam monochrome false
+skinparam shadowing false
+skinparam linetype polyline
+
+package "Meta" {
+    interface ISaveManager {
+        + saveProgress(data : SaveData) : void
+        + loadProgress() : SaveData
+    }
+
+    class JsonSaveManager implements ISaveManager {
+        - filePath : string
+        + saveProgress(data : SaveData) : void
+        + loadProgress() : SaveData
+    }
+
+    class SaveData {
+        - totalGold : int
+        - unlockedCharacters : List<string>
+        - skillLevels : Dictionary<string, int>
+        - leaderboard : List<ScoreEntry>
+    }
+
+    class Game {
+        - totalGold : int
+        - unlockedCharacters : List<string>
+        + startNewRun(character : Player, map : Map, difficulty : int) : void
+        + spendGold(amount : int) : bool
+        + buySkillUpgrade(node : SkillNode) : bool
+        + unlockCharacter(characterName : string, cost : int) : bool
+        + addScoreEntry(entry : ScoreEntry) : void
+        + save() : void
+        + load() : void
+    }
+
+    class SkillTree {
+        + unlockOrUpgrade(node : SkillNode) : bool
+        + applyBonuses(player : Player) : void
+    }
+
+    abstract class SkillNode {
+        # name : string
+        # description : string
+        # level : int
+        # maxLevel : int
+        # baseCost : int
+        + getCost() : int
+        + canUpgrade() : bool
+        + upgrade() : void
+        + {abstract} apply(player : Player) : void
+    }
+
+    class DodgeSkill extends SkillNode {
+        - dodgeChance : float
+        + apply(player : Player) : void
+    }
+
+    class MaxHealthSkill extends SkillNode {
+        - bonusHealth : float
+        + apply(player : Player) : void
+    }
+
+    class GreedSkill extends SkillNode {
+        - goldMultiplier : float
+        + apply(player : Player) : void
+    }
+
+    class ScoreEntry {
+        - playerName : string
+        - score : int
+        - characterName : string
+        - duration : float
+        - date : string
+    }
+
+    class ScoreCalculator {
+        + calculateScore(kills : int, seconds : float, bosses : int, gold : int) : int
+    }
+}
+
+package "RunCore" {
+    enum RunState {
+        MENU
+        IN_GAME
+        PAUSED
+        LEVEL_UP
+        END_RUN
+    }
+
+    interface IRunContext {
+        + getPlayer() : Player
+        + getWaveManager() : WaveManager
+        + getActiveMonsters() : List<Monster>
+        + getDamageableTargets() : List<IDamageable>
+        + spawnCollectible(item : Collectible) : void
+        + spawnProjectile(projectile : Projectile) : void
+        + magnetizeAllGems() : void
+        + setExpMultiplier(multiplier : float) : void
+        + triggerLevelUp() : void
+    }
+
+    class Run implements IRunContext {
+        - state : RunState
+        - difficulty : int
+        - elapsedTime : float
+        - expMultiplier : float
+        - killCount : int
+        - bossKilled : int
+        + startRun() : void
+        + pauseRun() : void
+        + resumeRun() : void
+        + update(deltaTime : float) : void
+        + generateLevelUpChoices() : List<IUpgradeable>
+        + selectUpgrade(choice : IUpgradeable) : void
+        + endRun(victory : bool, playerName : string) : ScoreEntry
+        + getPlayer() : Player
+        + getWaveManager() : WaveManager
+        + getActiveMonsters() : List<Monster>
+        + getDamageableTargets() : List<IDamageable>
+        + spawnCollectible(item : Collectible) : void
+        + spawnProjectile(projectile : Projectile) : void
+        + magnetizeAllGems() : void
+        + setExpMultiplier(multiplier : float) : void
+        + triggerLevelUp() : void
+    }
+}
+
+package "Entities" {
+    interface IDamageable {
+        + takeDamage(amount : float) : void
+        + isDead() : bool
+        + getPosition() : Position
+    }
+
+    interface ICollectible {
+        + onPickup(context : IRunContext) : void
+    }
+
+    class Position {
+        - x : float
+        - y : float
+        - z : float
+    }
+
+    abstract class Entity implements IDamageable {
+        # health : float
+        # maxHealth : float
+        # speed : float
+        + takeDamage(amount : float) : void
+        + isDead() : bool
+        + getPosition() : Position
+        + {abstract} move(deltaTime : float) : void
+        + {abstract} update(deltaTime : float, context : IRunContext) : void
+    }
+
+    abstract class Player extends Entity {
+        # characterName : string
+        # biography : string
+        # exp : int
+        # level : int
+        # gold : int
+        # energy : float
+        # maxEnergy : float
+        # energyRegen : float
+        # dashCost : float
+        # pickupRadius : float
+        # invincibilityDuration : float
+        # invincibilityTimer : float
+        # damageMultiplier : float
+        # cooldownMultiplier : float
+        # armor : float
+        # healthRegen : float
+        # dodgeChance : float
+        # goldMultiplier : float
+        + setMoveDirection(direction : Position) : void
+        + move(deltaTime : float) : void
+        + update(deltaTime : float, context : IRunContext) : void
+        + getRequiredExp() : int
+        + gainEXP(amount : int) : void
+        + addGold(amount : int) : void
+        + heal(amount : float) : void
+        + dash() : void
+        + onLevelUp() : void
+        + equipWeapon(w : Weapon) : void
+        + equipPassive(p : PassiveItem) : void
+        + {abstract} applyCharacterPassive() : void
+        + {abstract} createStartingWeapon() : Weapon
+    }
+
+    class Hunter extends Player {
+        + applyCharacterPassive() : void
+        + createStartingWeapon() : Weapon
+    }
+
+    class Monk extends Player {
+        + applyCharacterPassive() : void
+        + createStartingWeapon() : Weapon
+    }
+
+    class Alchemist extends Player {
+        + applyCharacterPassive() : void
+        + createStartingWeapon() : Weapon
+    }
+
+    enum MonsterState {
+        CHASING
+        ATTACKING
+        RETREATING
+        CHARGING
+        SUMMONING
+        DEAD
+    }
+
+    abstract class Monster extends Entity {
+        # state : MonsterState
+        # damage : float
+        # dropExp : int
+        + attack(target : IDamageable) : void
+        + update(deltaTime : float, context : IRunContext) : void
+        + {abstract} dropLoot() : Collectible
+    }
+
+    class Bat extends Monster {
+        + move(deltaTime : float) : void
+        + dropLoot() : Collectible
+    }
+
+    class Ghoul extends Monster {
+        + move(deltaTime : float) : void
+        + dropLoot() : Collectible
+    }
+
+    class Ghost extends Monster {
+        + move(deltaTime : float) : void
+        + dropLoot() : Collectible
+    }
+
+    class VampireArcher extends Monster {
+        - attackRange : float
+        - shootCooldown : float
+        + move(deltaTime : float) : void
+        + shoot(context : IRunContext) : void
+        + dropLoot() : Collectible
+    }
+
+    class VampireLord extends Monster {
+        - summonCooldown : float
+        - chargeCooldown : float
+        + move(deltaTime : float) : void
+        + charge() : void
+        + summonBats(context : IRunContext) : void
+        + dropLoot() : Collectible
+    }
+
+    class WaveEntry {
+        - startMinute : int
+        - monsterType : string
+        - spawnCount : int
+        - maxSimultaneous : int
+    }
+
+    class WaveManager {
+        - currentWaveIndex : int
+        - speedMultiplier : float
+        + update(deltaTime : float, elapsedTime : float, playerPos : Position) : void
+        + spawnWave(elapsedTime : float, playerPos : Position) : void
+        + spawnSwarm(type : string, count : int, around : Position) : void
+        + spawnElite(type : string, pos : Position) : Monster
+        + getHealthMultiplier(elapsedTime : float) : float
+        + setSpeedMultiplier(multiplier : float) : void
+        + getActiveMonsters() : List<Monster>
+    }
+
+    class MonsterPool {
+        + getMonster(type : string, healthMultiplier : float) : Monster
+        + releaseMonster(m : Monster) : void
+    }
+
+    abstract class Collectible implements ICollectible {
+        # isMagnetized : bool
+        + getPosition() : Position
+        + attractTowards(target : Position, speed : float, deltaTime : float) : void
+        + {abstract} onPickup(context : IRunContext) : void
+    }
+
+    class XpGem extends Collectible {
+        - xpAmount : int
+        + onPickup(context : IRunContext) : void
+    }
+
+    class GoldCoin extends Collectible {
+        - goldAmount : int
+        + onPickup(context : IRunContext) : void
+    }
+
+    class HealItem extends Collectible {
+        - healAmount : float
+        + onPickup(context : IRunContext) : void
+    }
+
+    class Magnet extends Collectible {
+        + onPickup(context : IRunContext) : void
+    }
+}
+
+package "Combat" {
+    interface IUpgradeable {
+        + getName() : string
+        + getDescription() : string
+        + getLevel() : int
+        + isMaxLevel() : bool
+        + upgrade() : void
+    }
+
+    abstract class Weapon implements IUpgradeable {
+        # name : string
+        # description : string
+        # damage : float
+        # nbProjectiles : int
+        # zone : float
+        # cooldown : float
+        # cooldownTimer : float
+        # level : int
+        # maxLevel : int
+        # isEvolved : bool
+        + getName() : string
+        + getDescription() : string
+        + getLevel() : int
+        + isMaxLevel() : bool
+        + update(deltaTime : float, context : IRunContext) : void
+        + {abstract} shoot(context : IRunContext) : void
+        + upgrade() : void
+        + canEvolve(passives : List<PassiveItem>) : bool
+        + evolve() : void
+    }
+
+    class Crossbow extends Weapon {
+        - pierceCount : int
+        + shoot(context : IRunContext) : void
+    }
+
+    class Aura extends Weapon {
+        + shoot(context : IRunContext) : void
+    }
+
+    class Flask extends Weapon {
+        - explosionRadius : float
+        + shoot(context : IRunContext) : void
+    }
+
+    class OrbitalBat extends Weapon {
+        - rotationSpeed : float
+        + shoot(context : IRunContext) : void
+    }
+
+    class Whip extends Weapon {
+        + shoot(context : IRunContext) : void
+    }
+
+    class Projectile {
+        - damage : float
+        - speed : float
+        - lifetime : float
+        - pierceRemaining : int
+        - explosionRadius : float
+        - fromPlayer : bool
+        + update(deltaTime : float) : void
+        + onHit(target : IDamageable) : void
+        + isExpired() : bool
+    }
+
+    abstract class PassiveItem implements IUpgradeable {
+        # name : string
+        # description : string
+        # level : int
+        # maxLevel : int
+        + getName() : string
+        + getDescription() : string
+        + getLevel() : int
+        + isMaxLevel() : bool
+        + upgrade() : void
+        + {abstract} applyEffect(player : Player) : void
+    }
+
+    class VitalityHeart extends PassiveItem {
+        - maxHealthBonus : float
+        + applyEffect(player : Player) : void
+    }
+
+    class SpeedBoots extends PassiveItem {
+        - speedBonus : float
+        + applyEffect(player : Player) : void
+    }
+
+    class PowerGauntlet extends PassiveItem {
+        - damageBonus : float
+        + applyEffect(player : Player) : void
+    }
+
+    class ChronoRing extends PassiveItem {
+        - cooldownReduction : float
+        + applyEffect(player : Player) : void
+    }
+
+    class MagnetAmulet extends PassiveItem {
+        - pickupRadiusBonus : float
+        + applyEffect(player : Player) : void
+    }
+
+    class Armor extends PassiveItem {
+        - damageReduction : float
+        + applyEffect(player : Player) : void
+    }
+}
+
+package "World" {
+    enum MapTheme {
+        GRAVEYARD
+        RUINED_CASTLE
+    }
+
+    class Map {
+        - name : string
+        - theme : MapTheme
+        - seed : int
+        - chunkSize : int
+        + updateChunksAround(playerPos : Position) : void
+        + generateChunk(chunkX : int, chunkZ : int) : Chunk
+        + unloadFarChunks(playerPos : Position) : void
+    }
+
+    class Chunk {
+        - chunkX : int
+        - chunkZ : int
+        - visualAssetId : string
+        - isActive : bool
+        + load() : void
+        + unload() : void
+    }
+
+    class Obstacle {
+        - width : float
+        - height : float
+        - depth : float
+        - blocksProjectiles : bool
+    }
+
+    class Brazier{
+        - health : float
+        + takeDamage(amount : float) : void
+        + isDead() : bool
+        + getPosition() : Position
+        + dropLoot() : Collectible
+    }
+}
+
+package "Events" {
+    enum EventType {
+        CHALLENGE
+        OPPORTUNITY
+        CHALLENGE_AND_OPPORTUNITY
+    }
+
+    class EventManager {
+        - cooldown : float
+        + triggerRandomEvent(context : IRunContext) : void
+        + updateEvents(deltaTime : float, context : IRunContext) : void
+    }
+
+    abstract class GameEvent {
+        # name : string
+        # type : EventType
+        # duration : float
+        # isActive : bool
+        + {abstract} start(context : IRunContext) : void
+        + update(deltaTime : float, context : IRunContext) : void
+        + end(context : IRunContext) : void
+    }
+
+    class SwarmEvent extends GameEvent {
+        - batCount : int
+        + start(context : IRunContext) : void
+    }
+
+    class BloodMoonEvent extends GameEvent {
+        - speedMultiplier : float
+        - expMultiplier : float
+        + start(context : IRunContext) : void
+        + end(context : IRunContext) : void
+    }
+
+    class CursedChestEvent extends GameEvent {
+        + start(context : IRunContext) : void
+        + update(deltaTime : float, context : IRunContext) : void
+        + end(context : IRunContext) : void
+    }
+
+    class RingOfFireEvent extends GameEvent {
+        - radius : float
+        + start(context : IRunContext) : void
+        + update(deltaTime : float, context : IRunContext) : void
+        + end(context : IRunContext) : void
+    }
+
+    class WanderingMerchantEvent extends GameEvent {
+        + start(context : IRunContext) : void
+        + buyHeal(player : Player) : void
+        + buyUpgrade(player : Player) : void
+    }
+}
+
+Game "1" *-- "0..1" Run : currentRun >
+Game "1" *-- "1" SkillTree : skillTree >
+Game "1" *-- "0..10" ScoreEntry : leaderboard >
+Game "1" --> "1" ISaveManager : saveManager >
+Game ..> SaveData : serializes >
+ISaveManager ..> SaveData : uses >
+SkillTree "1" *-- "*" SkillNode : nodes >
+
+Run "1" *-- "1" Player : player >
+Run "1" *-- "1" Map : currentMap >
+Run "1" *-- "1" WaveManager : waveManager >
+Run "1" *-- "1" EventManager : eventManager >
+Run "1" *-- "*" Collectible : activeCollectibles >
+Run "1" *-- "*" Projectile : activeProjectiles >
+Run "1" o-- "0..3" IUpgradeable : levelUpChoices >
+Run ..> ScoreCalculator : uses >
+Run ..> RunState : uses >
+
+Map "1" *-- "*" Chunk : chunks >
+Map ..> MapTheme : uses >
+Chunk "1" *-- "*" Obstacle : obstacles >
+Chunk "1" *-- "*" Brazier : braziers >
+Obstacle "1" *-- "1" Position : position >
+Brazier "1" *-- "1" Position : position >
+Brazier ..> Collectible : drops >
+
+Entity "1" *-- "1" Position : position >
+Player "1" *-- "1" Position : facingDirection >
+Player "1" *-- "1..6" Weapon : weapons >
+Player "1" *-- "0..6" PassiveItem : passives >
+Collectible "1" *-- "1" Position : position >
+Projectile "1" *-- "1" Position : position >
+Weapon "0..1" --> "0..1" PassiveItem : requiredPassive >
+Weapon ..> Projectile : spawns >
+WaveManager "1" *-- "1" MonsterPool : pool >
+WaveManager "1" *-- "1..*" WaveEntry : waveTable >
+WaveManager "1" o-- "*" Monster : activeMonsters >
+MonsterPool "1" *-- "*" Monster : pooledMonsters >
+Monster ..> Collectible : drops >
+Monster ..> MonsterState : uses >
+
+EventManager "1" *-- "4..5" GameEvent : registeredEvents >
+EventManager "1" o-- "*" GameEvent : activeEvents >
+GameEvent ..> IRunContext : modifies >
+GameEvent ..> EventType : uses >
+CursedChestEvent "1" --> "0..1" Monster : eliteGuard >
+CursedChestEvent "1" --> "0..1" Position : chestPosition >
+RingOfFireEvent "1" --> "0..1" Position : center >
+WanderingMerchantEvent "1" --> "0..1" Position : merchantPosition >
+
+@enduml
